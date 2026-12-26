@@ -9,6 +9,15 @@ final class EditorView: NSTextView {
 
 @MainActor
 final class EditorScrollView: NSScrollView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let editor = self.documentView as? NSTextView else { return }
+            self.window?.makeFirstResponder(editor)
+        }
+    }
+
     override func layout() {
         super.layout()
         guard let editor = documentView as? NSTextView else { return }
@@ -108,10 +117,7 @@ final class Workspace: ObservableObject {
     func select(_ tab: EditorTab) {
         selectedID = tab.id
         findFeedback = ""
-        Task { @MainActor in
-            guard self.selectedID == tab.id else { return }
-            tab.focus()
-        }
+        tab.focus()
     }
 
     func close(_ tab: EditorTab) {
@@ -143,8 +149,7 @@ struct NativeEditor: NSViewRepresentable {
     let tab: EditorTab
 
     func makeNSView(context: Context) -> NSScrollView {
-        Task { @MainActor in tab.focus() }
-        return tab.scroll
+        tab.scroll
     }
 
     func updateNSView(_ view: NSScrollView, context: Context) {}

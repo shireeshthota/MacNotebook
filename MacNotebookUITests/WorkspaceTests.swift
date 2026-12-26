@@ -24,13 +24,13 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.typeText("Keep these edits")
         app.typeKey("w", modifierFlags: .command)
-        let cancel = app.buttons["Cancel"]
+        let cancel = app.dialogs.buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.click()
         XCTAssertEqual(editor.value as? String, "Keep these edits")
 
         app.typeKey("w", modifierFlags: .command)
-        app.buttons["Save"].click()
+        app.dialogs.buttons["Save"].click()
         let filename = "MacNotebook-\(UUID().uuidString).txt"
         let url = URL(fileURLWithPath: "/tmp").appending(path: filename)
         defer { try? FileManager.default.removeItem(at: url) }
@@ -42,7 +42,7 @@ final class WorkspaceTests: XCTestCase {
         nameField.click()
         app.typeKey("a", modifierFlags: .command)
         nameField.typeText(filename)
-        app.buttons["Save"].click()
+        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "Keep these edits")
         XCTAssertEqual(editor.value as? String, "")
@@ -57,10 +57,10 @@ final class WorkspaceTests: XCTestCase {
         app.typeKey("t", modifierFlags: .command)
         editor.typeText("Second draft")
         app.typeKey("q", modifierFlags: .command)
-        let discard = app.buttons["Discard"]
+        let discard = app.dialogs.buttons["Discard"]
         XCTAssertTrue(discard.waitForExistence(timeout: 5))
         discard.click()
-        let cancel = app.buttons["Cancel"]
+        let cancel = app.dialogs.buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.click()
         XCTAssertEqual(editor.value as? String, "Second draft")

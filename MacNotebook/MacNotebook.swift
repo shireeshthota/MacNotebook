@@ -14,7 +14,7 @@ enum MacNotebook {
 }
 
 @MainActor
-final class NotebookDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class NotebookDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private let workspace = Workspace()
     private lazy var notebookWindow = window(
         title: "MacNotebook",
@@ -91,6 +91,24 @@ final class NotebookDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
     @objc private func findNext() { workspace.find(forward: true) }
     @objc private func findPrevious() { workspace.find(forward: false) }
     @objc private func toggleWrap() { workspace.preferences.wrap.toggle() }
+    @objc private func undoEdit() { focusedUndoManager?.undo() }
+    @objc private func redoEdit() { focusedUndoManager?.redo() }
+
+    private var focusedUndoManager: UndoManager? {
+        guard let window = NSApp.keyWindow else { return nil }
+        if let fieldEditor = window.firstResponder as? NSTextView {
+            return fieldEditor.undoManager
+        }
+        return window === notebookWindow ? workspace.activeTab?.editor.undoManager : nil
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(undoEdit): focusedUndoManager?.canUndo == true
+        case #selector(redoEdit): focusedUndoManager?.canRedo == true
+        default: true
+        }
+    }
 
     private func menus() -> NSMenu {
         let main = NSMenu()
@@ -111,8 +129,9 @@ final class NotebookDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
         file.addItem(command("Close Tab", #selector(closeTab), "w"))
 
         let edit = submenu("Edit", in: main)
+        edit.addItem(command("Undo", #selector(undoEdit), "z"))
+        edit.addItem(command("Redo", #selector(redoEdit), "Z"))
         for (title, action, key) in [
-            ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"),
             ("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"),
             ("Select All", "selectAll:", "a")
         ] {
