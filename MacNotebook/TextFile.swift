@@ -1,11 +1,11 @@
 import Foundation
 
 struct TextFile {
-    enum Newlines {
+    enum Newlines: String, Codable {
         case lf, crlf
     }
 
-    struct Format {
+    struct Format: Codable {
         var bom = false
         var newlines: Newlines = .lf
     }

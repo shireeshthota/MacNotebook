@@ -33,19 +33,27 @@ final class EditorScrollView: NSScrollView {
 
 @MainActor
 final class EditorTab: NSObject, NSTextViewDelegate, Identifiable {
-    nonisolated let id = UUID()
+    nonisolated let id: UUID
     let editor = EditorView(frame: .zero)
     let scroll = EditorScrollView()
     var onChange: (() -> Void)?
+    var onTextChange: (() -> Void)?
     var fileURL: URL?
     var savedText = ""
     var format = TextFile.Format()
     var diskBytes: Data?
+    var recoveryOrder: UInt64 = 0
+    var recoverySource: RecoveryRecord.Source?
+    var recoveredName: String?
 
-    var title: String { fileURL?.lastPathComponent ?? "Untitled" }
-    var isDirty: Bool { !editor.string.utf8.elementsEqual(savedText.utf8) }
+    var title: String {
+        if let recoveredName { return "Recovered: \(recoveredName)" }
+        return fileURL?.lastPathComponent ?? "Untitled"
+    }
+    var isDirty: Bool { recoveredName != nil || !editor.string.utf8.elementsEqual(savedText.utf8) }
 
-    override init() {
+    init(id: UUID = UUID()) {
+        self.id = id
         super.init()
         editor.delegate = self
         editor.isRichText = false
@@ -66,7 +74,7 @@ final class EditorTab: NSObject, NSTextViewDelegate, Identifiable {
         scroll.documentView = editor
     }
 
-    func textDidChange(_ notification: Notification) { onChange?() }
+    func textDidChange(_ notification: Notification) { onTextChange?() }
     func textViewDidChangeSelection(_ notification: Notification) { onChange?() }
 
     func apply(_ preferences: EditorPreferences) {
@@ -97,21 +105,41 @@ final class Workspace: ObservableObject {
     @Published var matchCase = false
     @Published var findFeedback = ""
     @Published var findFocus = 0
+    @Published var recoveryReadFailed = false
+    @Published var recoveryIssues: [UUID: RecoveryIssue] = [:]
 
     let preferences = EditorPreferences()
+    let recoveryStore: RecoveryStore?
+    var recoveryRecordIDs: Set<UUID> = []
+    private var nextRecoveryOrder: UInt64 = 0
     var activeTab: EditorTab? { tabs.first { $0.id == selectedID } }
 
-    init() { newTab() }
+    init(recoveryStore: RecoveryStore? = nil) {
+        self.recoveryStore = recoveryStore
+        restoreRecovery()
+        if let first = tabs.first {
+            select(first)
+        } else {
+            newTab()
+        }
+    }
 
     func newTab() {
         add(EditorTab())
     }
 
-    func add(_ tab: EditorTab) {
+    func add(_ tab: EditorTab, restoringOrder: UInt64? = nil) {
+        tab.recoveryOrder = restoringOrder ?? nextRecoveryOrder
+        nextRecoveryOrder = max(nextRecoveryOrder, tab.recoveryOrder + 1)
         tab.apply(preferences)
         tab.onChange = { [weak self] in self?.objectWillChange.send() }
+        tab.onTextChange = { [weak self, weak tab] in
+            guard let self, let tab else { return }
+            self.recordEdit(to: tab)
+            self.objectWillChange.send()
+        }
         tabs.append(tab)
-        select(tab)
+        if restoringOrder == nil { select(tab) }
     }
 
     func select(_ tab: EditorTab) {
@@ -122,6 +150,7 @@ final class Workspace: ObservableObject {
 
     func close(_ tab: EditorTab) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }), confirmClose(tab) else { return }
+        clearRecovery(for: tab.id)
         tabs.remove(at: index)
         if tabs.isEmpty {
             newTab()
