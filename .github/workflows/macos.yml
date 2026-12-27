@@ -1,0 +1,39 @@
+name: macOS
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  xcode:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record toolchain versions
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/macnotebook-diagnostics"
+          { sw_vers; xcodebuild -version; } 2>&1 | tee "$RUNNER_TEMP/macnotebook-diagnostics/versions.log"
+      - name: Build
+        shell: bash
+        run: |
+          xcodebuild -project MacNotebook.xcodeproj -scheme MacNotebook -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build \
+            2>&1 | tee "$RUNNER_TEMP/macnotebook-diagnostics/build.log"
+      - name: Test
+        shell: bash
+        run: |
+          xcodebuild -project MacNotebook.xcodeproj -scheme MacNotebook -destination 'platform=macOS' \
+            -resultBundlePath "$RUNNER_TEMP/macnotebook-diagnostics/tests.xcresult" CODE_SIGNING_ALLOWED=NO test \
+            2>&1 | tee "$RUNNER_TEMP/macnotebook-diagnostics/test.log"
+      - name: Upload Xcode failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macnotebook-xcode-diagnostics-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/macnotebook-diagnostics/
+          retention-days: 14
