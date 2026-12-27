@@ -14,9 +14,26 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Record toolchain versions
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/macnotebook-diagnostics"
+          { sw_vers; xcodebuild -version; } 2>&1 | tee "$RUNNER_TEMP/macnotebook-diagnostics/versions.log"
       - name: Build
-        run: xcodebuild -project MacNotebook.xcodeproj -scheme MacNotebook -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+        shell: bash
+        run: |
+          xcodebuild -project MacNotebook.xcodeproj -scheme MacNotebook -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build \
+            2>&1 | tee "$RUNNER_TEMP/macnotebook-diagnostics/build.log"
       - name: Test
-        run: xcodebuild -project MacNotebook.xcodeproj -scheme MacNotebook -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
+        shell: bash
+        run: |
+          xcodebuild -project MacNotebook.xcodeproj -scheme MacNotebook -destination 'platform=macOS' \
+            -resultBundlePath "$RUNNER_TEMP/macnotebook-diagnostics/tests.xcresult" CODE_SIGNING_ALLOWED=NO test \
+            2>&1 | tee "$RUNNER_TEMP/macnotebook-diagnostics/test.log"
+      - name: Upload Xcode failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macnotebook-xcode-diagnostics-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/macnotebook-diagnostics/
+          retention-days: 14

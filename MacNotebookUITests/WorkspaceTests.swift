@@ -35,14 +35,23 @@ final class WorkspaceTests: XCTestCase {
         let url = URL(fileURLWithPath: "/tmp").appending(path: filename)
         defer { try? FileManager.default.removeItem(at: url) }
 
-        let nameField = app.textFields.matching(NSPredicate(format: "value == %@", "Untitled.txt")).firstMatch
-        XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText("/tmp\r")
+        // AppKit can host the Save panel outside the document application's process.
+        let fieldIdentifier = "saveAsNameTextField"
+        let panel: XCUIApplication
+        if app.textFields[fieldIdentifier].waitForExistence(timeout: 3) {
+            panel = app
+        } else {
+            panel = XCUIApplication(bundleIdentifier: "com.apple.appkit.xpc.openAndSavePanelService")
+        }
+        let nameField = panel.textFields[fieldIdentifier]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 10), "Save As filename field not found:\n\(panel.debugDescription)")
+        panel.typeKey("g", modifierFlags: [.command, .shift])
+        panel.typeText("/tmp\r")
         nameField.click()
-        app.typeKey("a", modifierFlags: .command)
+        panel.typeKey("a", modifierFlags: .command)
         nameField.typeText(filename)
-        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
+        panel.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
+        XCTAssertTrue(nameField.waitForNonExistence(timeout: 10))
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "Keep these edits")
         XCTAssertEqual(editor.value as? String, "")
