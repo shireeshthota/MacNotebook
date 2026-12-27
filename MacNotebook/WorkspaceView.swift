@@ -8,6 +8,7 @@ struct WorkspaceView: View {
         VStack(spacing: 0) {
             tabStrip
             Divider()
+            recoveryWarnings
             if let mode = workspace.findMode {
                 FindBar(workspace: workspace, mode: mode)
                 Divider()
@@ -21,6 +22,28 @@ struct WorkspaceView: View {
             }
         }
         .frame(minWidth: 520, minHeight: 280)
+    }
+
+    private var recoveryWarnings: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if workspace.recoveryReadFailed {
+                recoveryWarning("MacNotebook could not read some recovery data.")
+            }
+            if workspace.recoveryIssues.values.contains(.write) {
+                recoveryWarning("MacNotebook could not record the latest edits for recovery. Save your work to keep it.")
+            }
+            if workspace.recoveryIssues.values.contains(.remove) {
+                recoveryWarning("MacNotebook could not remove some recovery data. An old draft may reopen.")
+            }
+        }
+    }
+
+    private func recoveryWarning(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark.triangle")
+            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(.bar)
     }
 
     private var tabStrip: some View {

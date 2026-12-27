@@ -6,24 +6,38 @@ extension Workspace {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try openFile(at: url)
+        } catch {
+            present(error, action: "Open", filename: url.lastPathComponent)
+        }
+    }
+
+    func openFile(at url: URL) throws {
         let target = canonicalURL(url)
         if let existing = tabs.first(where: { $0.fileURL == target }) {
             select(existing)
             return
         }
-        do {
-            let bytes = try Data(contentsOf: target)
-            let file = try TextFile(bytes: bytes)
-            let tab = EditorTab()
-            tab.editor.string = file.text
-            tab.savedText = file.text
-            tab.diskBytes = bytes
-            tab.format = file.format
-            tab.fileURL = target
-            add(tab)
-        } catch {
-            present(error, action: "Open", filename: target.lastPathComponent)
+        let bytes = try Data(contentsOf: target)
+        let file = try TextFile(bytes: bytes)
+        let tab = EditorTab()
+        tab.editor.string = file.text
+        tab.format = file.format
+        tab.associateFile(target, text: file.text, bytes: bytes)
+        add(tab)
+    }
+
+    func writeTab(_ tab: EditorTab, to target: URL) throws {
+        guard !tabs.contains(where: { $0.id != tab.id && $0.fileURL == target }) else {
+            throw TextFile.Failure.alreadyOpen
         }
+        let content = tab.editor.string
+        let bytes = try TextFile.encode(content, format: tab.format)
+        try TextFile.write(bytes, to: target, replacing: target == tab.fileURL ? tab.diskBytes : nil)
+        tab.associateFile(target, text: content, bytes: bytes)
+        clearRecovery(for: tab.id)
+        objectWillChange.send()
     }
 
     func saveActive(asNewFile: Bool = false) {
@@ -38,23 +52,14 @@ extension Workspace {
             target = current
         } else {
             let panel = NSSavePanel()
-            panel.nameFieldStringValue = tab.fileURL?.lastPathComponent ?? "Untitled.txt"
+            panel.nameFieldStringValue = tab.fileURL?.lastPathComponent ?? tab.recoveredName ?? "Untitled.txt"
             panel.directoryURL = tab.fileURL?.deletingLastPathComponent()
             guard panel.runModal() == .OK, let url = panel.url else { return false }
             target = canonicalURL(url)
         }
 
         do {
-            guard !tabs.contains(where: { $0.id != tab.id && $0.fileURL == target }) else {
-                throw TextFile.Failure.alreadyOpen
-            }
-            let content = tab.editor.string
-            let bytes = try TextFile.encode(content, format: tab.format)
-            try TextFile.write(bytes, to: target, replacing: target == tab.fileURL ? tab.diskBytes : nil)
-            tab.fileURL = target
-            tab.savedText = content
-            tab.diskBytes = bytes
-            objectWillChange.send()
+            try writeTab(tab, to: target)
             return true
         } catch {
             present(error, action: "Save", filename: target.lastPathComponent)
@@ -63,8 +68,9 @@ extension Workspace {
     }
 
     func confirmCloseAll() -> Bool {
-        // Do not remove tabs while prompting: cancelling a later dialog must keep earlier discarded edits.
+        // A later Cancel must preserve earlier tentative discards.
         for tab in tabs where !confirmClose(tab) { return false }
+        for tab in tabs { clearRecovery(for: tab.id) }
         return true
     }
 

@@ -15,7 +15,7 @@ enum MacNotebook {
 
 @MainActor
 final class NotebookDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
-    private let workspace = Workspace()
+    private let workspace = Workspace(recoveryStore: .init(directory: NotebookDelegate.recoveryDirectory))
     private lazy var notebookWindow = window(
         title: "MacNotebook",
         content: WorkspaceView(workspace: workspace),
@@ -26,6 +26,15 @@ final class NotebookDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         content: SettingsView(preferences: workspace.preferences),
         size: NSSize(width: 420, height: 265)
     )
+
+    private static var recoveryDirectory: URL {
+        #if DEBUG
+        if let path = ProcessInfo.processInfo.environment["MACNOTEBOOK_RECOVERY_DIRECTORY"], !path.isEmpty {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        #endif
+        return URL.applicationSupportDirectory.appending(path: "MacNotebook/Recovery", directoryHint: .isDirectory)
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = menus()
